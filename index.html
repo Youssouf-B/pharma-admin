@@ -5,7 +5,7 @@
 (function () {
   var U = 'https://jvckjpxbjtosejidubfl.supabase.co/rest/v1/kv';
   var K = 'sb_publishable_wAMLvRHDjpCxNsybUEg3LQ_PewvfBpx';
-  var S = ['pf12_pharmacies','pf12_demandes_pha','pf12_stocks','pf12_tables','pf12_livreurs','pf12_demandes_liv','pf12_presence','pf12_clients_inscrits'];
+  var S = ['pf12_pharmacies','pf12_demandes_pha','pf12_stocks','pf12_tables','pf12_livreurs','pf12_demandes_liv','pf12_presence','pf12_clients_inscrits','pf12_archives'];
   var rawSet = Storage.prototype.setItem, dirty = {};
   function canon(v) { return JSON.stringify(v, function (k, x) { if (x && typeof x === 'object' && !Array.isArray(x)) { var o = {}; Object.keys(x).sort().forEach(function (n) { o[n] = x[n]; }); return o; } return x; }); }
   try {
@@ -468,7 +468,7 @@
                     <span class="badge badge-courier">Vérification Livreur</span>
                 </div>
                 <div class="request-meta">
-                    <strong>Téléphone :</strong> ${d.tel || "—"}  |  <strong>Zones :</strong> ${d.zones || "—"}<br>
+                    ${d.photo ? `<img src="${d.photo}" style="width:72px;height:72px;object-fit:cover;border-radius:50%;float:right;margin-left:10px;">` : ""}<strong>Téléphone :</strong> ${d.tel || "—"}  |  <strong>Zones :</strong> ${d.zones || "—"}<br>
                     <strong>Moyen de déplacement :</strong> ${d.vehicule || "—"}  |  <strong>Matricule :</strong> ${d.plaque || "—"}<br>
                     <strong>Mode de paiement déclaré :</strong> ${d.modePaiement || "Non précisé"}  |  <strong>Identifiant :</strong> ${d.id || "—"}
                 </div>
@@ -628,6 +628,7 @@
             tel: cible.tel || "",
             vehicule: cible.vehicule || "",
             plaque: cible.plaque || "",
+            photo: cible.photo || "",
             zones: cible.zones || "",
             modePaiement: cible.modePaiement || "Non précisé",
             statutPaiement: cible.statutPaiement || "À jour",
