@@ -5,7 +5,8 @@
 (function () {
   var U = 'https://jvckjpxbjtosejidubfl.supabase.co/rest/v1/kv';
   var K = 'sb_publishable_wAMLvRHDjpCxNsybUEg3LQ_PewvfBpx';
-  var S = ['pf12_pharmacies','pf12_demandes_pha','pf12_stocks','pf12_tables','pf12_livreurs','pf12_demandes_liv','pf12_presence','pf12_clients_inscrits','pf12_archives'];
+  var S = ['pf12_pharmacies','pf12_demandes_pha','pf12_stocks','pf12_tables','pf12_livreurs','pf12_demandes_liv','pf12_presence','pf12_clients_inscrits','pf12_archives','pf12_positions'];
+  function shared(k) { return S.indexOf(k) > -1 || k.indexOf('pf12_stocks_') === 0 || k.indexOf('pf12_journal_') === 0; }
   var rawSet = Storage.prototype.setItem, dirty = {};
   function canon(v) { return JSON.stringify(v, function (k, x) { if (x && typeof x === 'object' && !Array.isArray(x)) { var o = {}; Object.keys(x).sort().forEach(function (n) { o[n] = x[n]; }); return o; } return x; }); }
   try {
@@ -13,11 +14,11 @@
     x.open('GET', U + '?select=key,value', false);
     x.setRequestHeader('apikey', K);
     x.send();
-    if (x.status === 200) JSON.parse(x.responseText).forEach(function (r) { if (S.indexOf(r.key) > -1) rawSet.call(localStorage, r.key, JSON.stringify(r.value)); });
+    if (x.status === 200) JSON.parse(x.responseText).forEach(function (r) { if (shared(r.key)) rawSet.call(localStorage, r.key, JSON.stringify(r.value)); });
   } catch (e) {}
   Storage.prototype.setItem = function (k, v) {
     rawSet.call(this, k, v);
-    if (this === localStorage && S.indexOf(k) > -1) {
+    if (this === localStorage && shared(k)) {
       dirty[k] = Date.now();
       try {
         fetch(U, { method: 'POST', headers: { apikey: K, 'Content-Type': 'application/json', Prefer: 'resolution=merge-duplicates' }, body: JSON.stringify({ key: k, value: JSON.parse(v), updated_at: new Date().toISOString() }) }).catch(function () {});
@@ -28,7 +29,7 @@
     fetch(U + '?select=key,value', { headers: { apikey: K } }).then(function (r) { return r.json(); }).then(function (rows) {
       var changed = false;
       rows.forEach(function (r) {
-        if (S.indexOf(r.key) < 0 || Date.now() - (dirty[r.key] || 0) < 5000) return;
+        if (!shared(r.key) || Date.now() - (dirty[r.key] || 0) < 5000) return;
         var cur = null; try { cur = JSON.parse(localStorage.getItem(r.key)); } catch (e) {}
         if (canon(cur) !== canon(r.value)) { rawSet.call(localStorage, r.key, JSON.stringify(r.value)); if (r.key !== 'pf12_presence') changed = true; }
       });
@@ -444,6 +445,7 @@
                     <strong>IFU :</strong> ${d.ifu || "—"}  |  <strong>RCCM :</strong> ${d.rccm || "—"}<br>
                     <strong>Quartier / Ville :</strong> ${d.quartier || "—"}  |  <strong>Téléphone :</strong> ${d.tel || "—"}<br>
                     <strong>Propriétaire :</strong> ${d.proprio || "—"}  |  <strong>Email :</strong> ${d.mail || "—"}<br>
+                    ${d.photoFacade ? `<img src="${d.photoFacade}" style="width:90px;height:90px;object-fit:cover;border-radius:10px;float:right;margin-left:10px;">` : ""}<strong>Localisation (Plus Code) :</strong> ${d.plusCode || "—"}  |  <strong>GPS :</strong> ${d.lat != null ? `<a href="https://www.google.com/maps?q=${d.lat},${d.lng}" target="_blank" rel="noopener">voir sur la carte</a>` : "—"}  |  <strong>N° Ordre :</strong> ${d.ordre || "—"}<br>
                     <strong>Mode de paiement déclaré :</strong> ${d.modePaiement || "Non précisé"}  |  <strong>Identifiant :</strong> ${d.id || "—"}
                 </div>
                 <div class="request-actions">
@@ -590,8 +592,11 @@
             nom: cible.nom,
             quartier: cible.quartier || "Cotonou",
             ville: cible.quartier || "Cotonou",
-            lat: 6.3654,
-            lng: 2.4183,
+            lat: cible.lat != null ? cible.lat : 6.3654,
+            lng: cible.lng != null ? cible.lng : 2.4183,
+            plusCode: cible.plusCode || "",
+            ordre: cible.ordre || "",
+            photoFacade: cible.photoFacade || "",
             tel: cible.tel || "",
             ifu: cible.ifu || "",
             rccm: cible.rccm || "",
