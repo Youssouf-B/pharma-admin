@@ -1,0 +1,686 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<script>
+(function () {
+  var U = 'https://jvckjpxbjtosejidubfl.supabase.co/rest/v1/kv';
+  var K = 'sb_publishable_wAMLvRHDjpCxNsybUEg3LQ_PewvfBpx';
+  var S = ['pf12_pharmacies','pf12_demandes_pha','pf12_stocks','pf12_tables','pf12_livreurs','pf12_demandes_liv','pf12_presence','pf12_clients_inscrits','pf12_archives','pf12_positions'];
+  function shared(k) { return S.indexOf(k) > -1 || k.indexOf('pf12_stocks_') === 0 || k.indexOf('pf12_journal_') === 0; }
+  var rawSet = Storage.prototype.setItem, dirty = {};
+  function canon(v) { return JSON.stringify(v, function (k, x) { if (x && typeof x === 'object' && !Array.isArray(x)) { var o = {}; Object.keys(x).sort().forEach(function (n) { o[n] = x[n]; }); return o; } return x; }); }
+  try {
+    var x = new XMLHttpRequest();
+    x.open('GET', U + '?select=key,value', false);
+    x.setRequestHeader('apikey', K);
+    x.send();
+    if (x.status === 200) JSON.parse(x.responseText).forEach(function (r) { if (shared(r.key)) rawSet.call(localStorage, r.key, JSON.stringify(r.value)); });
+  } catch (e) {}
+  Storage.prototype.setItem = function (k, v) {
+    rawSet.call(this, k, v);
+    if (this === localStorage && shared(k)) {
+      dirty[k] = Date.now();
+      try {
+        fetch(U, { method: 'POST', headers: { apikey: K, 'Content-Type': 'application/json', Prefer: 'resolution=merge-duplicates' }, body: JSON.stringify({ key: k, value: JSON.parse(v), updated_at: new Date().toISOString() }) }).catch(function () {});
+      } catch (e) {}
+    }
+  };
+  setInterval(function () {
+    fetch(U + '?select=key,value', { headers: { apikey: K } }).then(function (r) { return r.json(); }).then(function (rows) {
+      var changed = false;
+      rows.forEach(function (r) {
+        if (!shared(r.key) || Date.now() - (dirty[r.key] || 0) < 5000) return;
+        var cur = null; try { cur = JSON.parse(localStorage.getItem(r.key)); } catch (e) {}
+        if (canon(cur) !== canon(r.value)) { rawSet.call(localStorage, r.key, JSON.stringify(r.value)); if (r.key !== 'pf12_presence') changed = true; }
+      });
+      if (changed) window.dispatchEvent(new Event('storage'));
+    }).catch(function () {});
+  }, 3000);
+})();
+</script>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Administration - Le Projet Final</title>
+    <style>
+        :root {
+            --admin: #1e293b;
+            --admin-accent: #0f766e;
+            --pharma: #0284c7;
+            --courier: #d97706;
+            --success: #16a34a;
+            --danger: #dc2626;
+            --bg: #f1f5f9;
+            --card: #ffffff;
+            --text: #0f172a;
+            --muted: #64748b;
+            --border: #e2e8f0;
+        }
+        * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Inter', system-ui, -apple-system, sans-serif; }
+        body { background: var(--bg); color: var(--text); min-height: 100vh; }
+
+        .login-screen {
+            min-height: 100vh; display: flex; align-items: center; justify-content: center;
+            padding: 20px; background: linear-gradient(135deg, #0f172a, #1e293b);
+        }
+        .login-card {
+            background: white; width: 100%; max-width: 390px; border-radius: 22px; padding: 26px;
+            box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.45);
+        }
+        .login-card h1 { font-size: 1.25rem; color: var(--admin); margin-bottom: 6px; }
+        .login-card p { font-size: 0.82rem; color: var(--muted); margin-bottom: 18px; }
+
+        label { display: block; font-size: 0.74rem; font-weight: 700; color: var(--muted); text-transform: uppercase; margin-bottom: 6px; }
+        input, select {
+            padding: 10px 12px; border: 1.5px solid var(--border); border-radius: 12px;
+            font-size: 0.86rem; background: #f8fafc; color: var(--text);
+        }
+        .login-card input { width: 100%; margin-bottom: 14px; font-size: 0.9rem; padding: 11px 14px; }
+        input:focus, select:focus { outline: none; border-color: var(--admin); background: white; }
+
+        .btn {
+            border: none; border-radius: 12px; padding: 9px 13px; font-size: 0.8rem; font-weight: 700;
+            cursor: pointer; color: white; display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+        }
+        .btn-primary { width: 100%; padding: 12px; background: var(--admin); font-size: 0.9rem; }
+        .btn-primary:hover { background: #0f172a; }
+        .btn-approve { background: var(--success); }
+        .btn-reject { background: var(--danger); }
+        .btn-refresh { background: #334155; }
+        .btn-info { background: var(--pharma); }
+        .btn-block { background: #0f172a; }
+
+        .dashboard { display: none; max-width: 1140px; margin: 0 auto; padding: 20px 16px 60px; }
+        .dashboard.active { display: block; }
+
+        .topbar {
+            background: linear-gradient(135deg, #0f172a, #1e293b); color: white; border-radius: 20px;
+            padding: 18px 22px; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center;
+            gap: 12px; margin-bottom: 20px; box-shadow: 0 10px 20px -5px rgba(15, 23, 42, 0.25);
+        }
+        .topbar h1 { font-size: 1.2rem; font-weight: 800; }
+        .topbar small { color: #cbd5e1; font-size: 0.78rem; }
+        .topbar-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+
+        .stats-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap: 12px; margin-bottom: 20px; }
+        .stat-card {
+            background: white; border-radius: 16px; padding: 15px; border: 1px solid var(--border);
+            box-shadow: 0 2px 6px rgba(0,0,0,0.03);
+        }
+        .stat-card.highlight { border-left: 4px solid var(--admin-accent); background: #f0fdfa; }
+        .stat-card.money { border-left: 4px solid var(--success); background: #f0fdf4; }
+        .stat-card span { font-size: 0.7rem; color: var(--muted); font-weight: 700; text-transform: uppercase; display: block; }
+        .stat-card strong { display: block; font-size: 1.35rem; margin-top: 5px; color: var(--text); }
+        .stat-card small { font-size: 0.72rem; color: var(--muted); }
+
+        .section-card {
+            background: white; border-radius: 20px; padding: 20px; border: 1px solid var(--border);
+            margin-bottom: 20px; box-shadow: 0 4px 10px rgba(0,0,0,0.02);
+        }
+        .section-header {
+            display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px;
+            padding-bottom: 10px; border-bottom: 1px solid var(--border); gap: 8px; flex-wrap: wrap;
+        }
+        .section-header h2 { font-size: 1rem; font-weight: 800; }
+
+        .badge { padding: 4px 10px; border-radius: 999px; font-size: 0.72rem; font-weight: 700; }
+        .badge-pharma { background: #e0f2fe; color: #0369a1; }
+        .badge-courier { background: #fef3c7; color: #92400e; }
+        .badge-ok { background: #dcfce7; color: #166534; }
+        .badge-blocked { background: #fee2e2; color: #991b1b; }
+
+        .request-card {
+            border: 1.5px solid var(--border); border-left-width: 5px; border-radius: 14px;
+            padding: 15px; margin-bottom: 12px; background: #f8fafc;
+        }
+        .request-card.pharma { border-left-color: var(--pharma); }
+        .request-card.courier { border-left-color: var(--courier); }
+        .request-card.blocked-card { background: #fff5f5; border-color: #fecaca; }
+
+        .request-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; margin-bottom: 8px; flex-wrap: wrap; }
+        .request-title { font-size: 0.95rem; font-weight: 800; color: var(--text); }
+        .request-meta { font-size: 0.8rem; color: #334155; line-height: 1.55; }
+        .request-actions { display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap; align-items: center; }
+
+        .pro-table { width: 100%; border-collapse: collapse; font-size: 0.82rem; text-align: left; }
+        .pro-table th { background: #f1f5f9; color: var(--muted); padding: 10px; font-weight: 700; text-transform: uppercase; border-bottom: 1px solid var(--border); }
+        .pro-table td { padding: 10px; border-bottom: 1px solid #f1f5f9; }
+
+        .dossier-modal-box {
+            display: none; background: white; border: 2px solid var(--pharma); border-radius: 20px;
+            padding: 18px; margin-bottom: 20px; box-shadow: 0 10px 25px rgba(2, 132, 199, 0.12);
+        }
+        .dossier-modal-box h3 { font-size: 1rem; color: var(--pharma); margin-bottom: 10px; }
+        .dossier-grid {
+            display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+            gap: 8px; font-size: 0.82rem; margin-bottom: 14px; line-height: 1.45;
+        }
+
+        .empty-msg { font-size: 0.84rem; color: var(--muted); padding: 10px 0; }
+    </style>
+</head>
+<body>
+
+<div id="admin-login-screen" class="login-screen">
+    <div class="login-card">
+        <h1>🛡️ Portail Administrateur</h1>
+        <p>Connectez-vous pour superviser en temps réel l'application, les pharmacies et les livreurs.</p>
+        <label for="admin-code">Code secret administrateur</label>
+        <input type="password" id="admin-code" placeholder="Entrez le code secret">
+        <button type="button" class="btn btn-primary" onclick="seConnecterAdmin()">Se connecter</button>
+    </div>
+</div>
+
+<div id="admin-dashboard" class="dashboard">
+    <div class="topbar">
+        <div>
+            <h1>🛡️ Supervision Globale & Finances — Le Projet Final</h1>
+            <small>Coordination temps réel entre l'Application, le Portail Pharmacie et l'Administration</small>
+        </div>
+        <div class="topbar-actions">
+            <button type="button" class="btn btn-refresh" onclick="rafraichirTout()">🔄 Actualiser</button>
+            <button type="button" class="btn btn-reject" onclick="deconnexionAdmin()">🚪 Déconnexion</button>
+        </div>
+    </div>
+
+    <div class="stats-grid">
+        <div class="stat-card highlight">
+            <span>Connectés à l'instant</span>
+            <strong id="stat-online-now">0</strong>
+            <small id="stat-online-detail">0 clients • 0 livreurs</small>
+        </div>
+        <div class="stat-card">
+            <span>Utilisateurs (Clients)</span>
+            <strong id="stat-users-total">0</strong>
+            <small>Inscrits sur l'application</small>
+        </div>
+        <div class="stat-card">
+            <span>Pharmacies en ligne</span>
+            <strong id="stat-pha-active">0</strong>
+            <small id="stat-pha-garde">0 de garde actuellement</small>
+        </div>
+        <div class="stat-card">
+            <span>Livreurs Plateforme</span>
+            <strong id="stat-liv-total">0</strong>
+            <small id="stat-liv-status">0 connectés • 0 en course</small>
+        </div>
+        <div class="stat-card money">
+            <span>Revenus App (10% Courses)</span>
+            <strong id="stat-rev-app-10">0 F</strong>
+            <small>Commission sur livraisons</small>
+        </div>
+        <div class="stat-card money">
+            <span>Revenus Pharmacies (Boîte)</span>
+            <strong id="stat-rev-pha-boite">0 F</strong>
+            <small>Total reversé par officines</small>
+        </div>
+    </div>
+
+    <div class="section-card">
+        <div class="section-header">
+            <h2>🌙 Pharmacies Actuellement de Garde</h2>
+            <span class="badge badge-courier" id="badge-garde-count">0 de garde</span>
+        </div>
+        <div id="liste-pharmacies-garde"></div>
+    </div>
+
+    <div class="section-card">
+        <div class="section-header">
+            <h2>💰 Revenus des Livreurs (Par Jour, Par Mois & Commission App 10%)</h2>
+            <span class="badge badge-ok">Temps réel</span>
+        </div>
+        <div style="overflow-x:auto;">
+            <table class="pro-table">
+                <thead>
+                    <tr>
+                        <th>Livreur</th>
+                        <th>Statut</th>
+                        <th>Gains Jour</th>
+                        <th>Gains Mois</th>
+                        <th>Total Courses</th>
+                        <th>Part App (10%)</th>
+                    </tr>
+                </thead>
+                <tbody id="table-revenus-livreurs"></tbody>
+            </table>
+        </div>
+    </div>
+
+    <div id="dossier-detail-box" class="dossier-modal-box"></div>
+
+    <div class="section-card">
+        <div class="section-header">
+            <h2>🏢 Demandes d'Ouverture de Pharmacies à Analyser</h2>
+            <span class="badge badge-pharma" id="badge-count-pha">0 en attente</span>
+        </div>
+        <div id="liste-demandes-pharmacies"></div>
+    </div>
+
+    <div class="section-card">
+        <div class="section-header">
+            <h2>🛵 Demandes de Comptes Livreurs à Analyser</h2>
+            <span class="badge badge-courier" id="badge-count-liv">0 en attente</span>
+        </div>
+        <div id="liste-demandes-livreurs"></div>
+    </div>
+
+    <div class="section-card">
+        <div class="section-header">
+            <h2>✅ Comptes Validés Conservés (Pharmacies & Livreurs)</h2>
+            <span class="badge badge-ok" id="badge-count-valid">0 conservés</span>
+        </div>
+        <div id="liste-comptes-valides"></div>
+    </div>
+</div>
+
+<script>
+    const CODE_ADMIN = "036444";
+
+    function lireDonnees(cle, defaut) {
+        try {
+            const val = localStorage.getItem(cle);
+            return val ? JSON.parse(val) : defaut;
+        } catch (e) {
+            return defaut;
+        }
+    }
+
+    function ecrireDonnees(cle, val) {
+        try {
+            localStorage.setItem(cle, JSON.stringify(val));
+        } catch (e) {}
+    }
+
+    function seConnecterAdmin() {
+        const code = document.getElementById("admin-code").value.trim();
+        if (code !== CODE_ADMIN) {
+            alert("Code administrateur incorrect.");
+            return;
+        }
+        sessionStorage.setItem("pf12_admin_auth", "1");
+        afficherDashboard();
+    }
+
+    function deconnexionAdmin() {
+        sessionStorage.removeItem("pf12_admin_auth");
+        document.getElementById("dossier-detail-box").style.display = "none";
+        document.getElementById("admin-dashboard").classList.remove("active");
+        document.getElementById("admin-login-screen").style.display = "flex";
+        document.getElementById("admin-code").value = "";
+    }
+
+    function afficherDashboard() {
+        document.getElementById("admin-login-screen").style.display = "none";
+        document.getElementById("admin-dashboard").classList.add("active");
+        rafraichirTout();
+    }
+
+    function rafraichirTout() {
+        const demandesPha = lireDonnees("pf12_demandes_pha", []);
+        const demandesLiv = lireDonnees("pf12_demandes_liv", []);
+        const pharmaciesActives = lireDonnees("pf12_pharmacies", []);
+        const livreursActifs = lireDonnees("pf12_livreurs", []);
+        const clientsInscrits = lireDonnees("pf12_clients_inscrits", []);
+        const tablesActives = lireDonnees("pf12_tables", []);
+        const presenceRaw = lireDonnees("pf12_presence", {});
+
+        const now = Date.now();
+        const sessionsActives = Object.values(presenceRaw).filter(s => now - (s.ts || 0) <= 30000);
+        const clientsConnectes = sessionsActives.filter(s => s.role === "client").length;
+        const livreursConnectesIds = [...new Set(sessionsActives.filter(s => s.role === "livreur").map(s => s.id))];
+        const livreursEnCourseIds = [...new Set(
+            tablesActives.filter(t => t.colisPretPourLivreur && t.courseAcceptee && t.livreurEnChargeId).map(t => t.livreurEnChargeId)
+        )];
+
+        const pharmaciesDeGarde = pharmaciesActives.filter(p => p.enRegle && !p.bloque && !!p.deGarde);
+
+        const aujourdhui = new Date().toISOString().slice(0, 10);
+        const moisActuel = new Date().toISOString().slice(0, 7);
+
+        let totalCommissionApp10 = 0;
+        const tbodyLiv = document.getElementById("table-revenus-livreurs");
+        tbodyLiv.innerHTML = livreursActifs.length === 0
+            ? `<tr><td colspan="6" style="color:var(--muted); text-align:center;">Aucun livreur enregistré.</td></tr>`
+            : livreursActifs.map(l => {
+                const hist = l.historique || [];
+                const gainsJour = hist.filter(h => (h.date || "").startsWith(aujourdhui)).reduce((s, h) => s + (h.montantCourse || 0), 0);
+                const gainsMois = hist.filter(h => (h.date || "").startsWith(moisActuel)).reduce((s, h) => s + (h.montantCourse || 0), 0);
+                const gainsTotal = hist.reduce((s, h) => s + (h.montantCourse || 0), 0);
+                const comm10 = hist.reduce((s, h) => s + (h.commissionApp || Math.round((h.montantCourse || 0) * 0.10)), 0);
+                totalCommissionApp10 += comm10;
+
+                const estEnCourse = livreursEnCourseIds.includes(l.id);
+                const estConnecte = livreursConnectesIds.includes(l.id);
+                const badgeStatut = estEnCourse
+                    ? `<span class="badge badge-courier">🛵 En course</span>`
+                    : (estConnecte ? `<span class="badge badge-ok">🟢 Connecté</span>` : `<span class="badge">Hors ligne</span>`);
+
+                return `
+                    <tr>
+                        <td><strong>${l.nom}</strong><br><small style="color:var(--muted);">${l.tel || ""}</small></td>
+                        <td>${badgeStatut}</td>
+                        <td><b>${gainsJour.toLocaleString()} F</b></td>
+                        <td><b>${gainsMois.toLocaleString()} F</b></td>
+                        <td>${gainsTotal.toLocaleString()} F (${hist.length} courses)</td>
+                        <td><b style="color:var(--success);">${comm10.toLocaleString()} F</b></td>
+                    </tr>
+                `;
+            }).join("");
+
+        const totalRevenuBoitePharmacies = pharmaciesActives.reduce((s, p) => s + (p.revenuBoite || 0), 0);
+
+        document.getElementById("stat-online-now").innerText = sessionsActives.length;
+        document.getElementById("stat-online-detail").innerText = `${clientsConnectes} clients • ${livreursConnectesIds.length} livreurs`;
+        document.getElementById("stat-users-total").innerText = clientsInscrits.length;
+        document.getElementById("stat-pha-active").innerText = pharmaciesActives.filter(p => p.enRegle && !p.bloque).length;
+        document.getElementById("stat-pha-garde").innerText = `${pharmaciesDeGarde.length} de garde actuellement`;
+        document.getElementById("stat-liv-total").innerText = livreursActifs.length;
+        document.getElementById("stat-liv-status").innerText = `${livreursConnectesIds.length} connectés • ${livreursEnCourseIds.length} en course`;
+        document.getElementById("stat-rev-app-10").innerText = `${totalCommissionApp10.toLocaleString()} F`;
+        document.getElementById("stat-rev-pha-boite").innerText = `${totalRevenuBoitePharmacies.toLocaleString()} F`;
+
+        document.getElementById("badge-garde-count").innerText = `${pharmaciesDeGarde.length} de garde`;
+        document.getElementById("liste-pharmacies-garde").innerHTML = pharmaciesDeGarde.length === 0
+            ? `<p class="empty-msg">Aucune pharmacie n'a activé le statut de garde actuellement.</p>`
+            : pharmaciesDeGarde.map(p => `
+                <div class="request-card pharma">
+                    <strong>🌙🏥 ${p.nom}</strong> — ${p.quartier || p.ville || "—"} • Tél : <b>${p.tel || "—"}</b>
+                </div>
+            `).join("");
+
+        const tousValides = [
+            ...pharmaciesActives.map(p => ({ ...p, _role: "pharmacie" })),
+            ...livreursActifs.map(l => ({ ...l, _role: "livreur" }))
+        ];
+
+        document.getElementById("badge-count-pha").innerText = `${demandesPha.length} en attente`;
+        document.getElementById("badge-count-liv").innerText = `${demandesLiv.length} en attente`;
+        document.getElementById("badge-count-valid").innerText = `${tousValides.length} conservés`;
+
+        rendreDemandesPharmacies(demandesPha);
+        rendreDemandesLivreurs(demandesLiv);
+        rendreComptesValides(pharmaciesActives, livreursActifs);
+    }
+
+    function consulterDossierCompte(role, identifiant) {
+        const liste = role === "pharmacie"
+            ? lireDonnees("pf12_pharmacies", [])
+            : lireDonnees("pf12_livreurs", []);
+        const d = liste.find(item => item.id === identifiant);
+        if (!d) return;
+
+        const box = document.getElementById("dossier-detail-box");
+        box.style.display = "block";
+        box.innerHTML = `
+            <h3>📋 Consultation du Dossier — ${d.nom || "Sans nom"} (${role === "pharmacie" ? "Entreprise / Pharmacie" : "Livreur"})</h3>
+            <div class="dossier-grid">
+                <div><strong>Identifiant :</strong> ${d.id || "—"}</div>
+                <div><strong>Téléphone :</strong> ${d.tel || "—"}</div>
+                <div><strong>Mode de paiement utilisé :</strong> ${d.modePaiement || "Non précisé"}</div>
+                <div><strong>Statut de paiement :</strong> ${d.statutPaiement || "À jour"}</div>
+                <div><strong>État du compte :</strong> ${d.bloque ? "BLOQUÉ (" + (d.motifBlocage || "Sans motif") + ")" : "Actif / Non bloqué"}</div>
+                ${role === "pharmacie"
+                    ? `<div><strong>IFU :</strong> ${d.ifu || "—"}</div><div><strong>RCCM :</strong> ${d.rccm || "—"}</div><div><strong>Propriétaire :</strong> ${d.proprio || "—"}</div><div><strong>Email :</strong> ${d.mail || "—"}</div><div><strong>Quartier / Ville :</strong> ${d.quartier || d.ville || "—"}</div><div><strong>Revenu versé boîte :</strong> ${(d.revenuBoite || 0).toLocaleString()} F CFA</div>`
+                    : `<div><strong>Véhicule :</strong> ${d.vehicule || "—"}</div><div><strong>Matricule :</strong> ${d.plaque || "—"}</div><div><strong>Zones :</strong> ${d.zones || "—"}</div><div><strong>Acompte :</strong> ${(d.acompte || 0).toLocaleString()} F CFA</div>`
+                }
+            </div>
+            <button type="button" class="btn btn-refresh" onclick="document.getElementById('dossier-detail-box').style.display='none'">Fermer la fiche</button>
+        `;
+        box.scrollIntoView({ behavior: "smooth" });
+    }
+
+    function rendreDemandesPharmacies(liste) {
+        const conteneur = document.getElementById("liste-demandes-pharmacies");
+        if (!liste.length) {
+            conteneur.innerHTML = `<p class="empty-msg">Aucune demande de pharmacie en attente d'analyse.</p>`;
+            return;
+        }
+
+        conteneur.innerHTML = liste.map(d => `
+            <div class="request-card pharma">
+                <div class="request-top">
+                    <div class="request-title">🏥 ${d.nom || "Officine sans nom"}</div>
+                    <span class="badge badge-pharma">Analyse IFU / RCCM</span>
+                </div>
+                <div class="request-meta">
+                    <strong>IFU :</strong> ${d.ifu || "—"}  |  <strong>RCCM :</strong> ${d.rccm || "—"}<br>
+                    <strong>Quartier / Ville :</strong> ${d.quartier || "—"}  |  <strong>Téléphone :</strong> ${d.tel || "—"}<br>
+                    <strong>Propriétaire :</strong> ${d.proprio || "—"}  |  <strong>Email :</strong> ${d.mail || "—"}<br>
+                    ${d.photoFacade ? `<img src="${d.photoFacade}" style="width:90px;height:90px;object-fit:cover;border-radius:10px;float:right;margin-left:10px;">` : ""}<strong>Localisation (Plus Code) :</strong> ${d.plusCode || "—"}  |  <strong>GPS :</strong> ${d.lat != null ? `<a href="https://www.google.com/maps?q=${d.lat},${d.lng}" target="_blank" rel="noopener">voir sur la carte</a>` : "—"}  |  <strong>N° Ordre :</strong> ${d.ordre || "—"}<br>
+                    <strong>Mode de paiement déclaré :</strong> ${d.modePaiement || "Non précisé"}  |  <strong>Identifiant :</strong> ${d.id || "—"}
+                </div>
+                <div class="request-actions">
+                    <button type="button" class="btn btn-approve" onclick="validerPharmacie(${d.idReq})">✅ Accepter et activer</button>
+                    <button type="button" class="btn btn-reject" onclick="rejeterDemande('pha', ${d.idReq})">❌ Refuser</button>
+                </div>
+            </div>
+        `).join("");
+    }
+
+    function rendreDemandesLivreurs(liste) {
+        const conteneur = document.getElementById("liste-demandes-livreurs");
+        if (!liste.length) {
+            conteneur.innerHTML = `<p class="empty-msg">Aucune demande de livreur en attente d'analyse.</p>`;
+            return;
+        }
+
+        conteneur.innerHTML = liste.map(d => `
+            <div class="request-card courier">
+                <div class="request-top">
+                    <div class="request-title">🛵 ${d.nom || "Livreur"}</div>
+                    <span class="badge badge-courier">Vérification Livreur</span>
+                </div>
+                <div class="request-meta">
+                    ${d.photo ? `<img src="${d.photo}" style="width:72px;height:72px;object-fit:cover;border-radius:50%;float:right;margin-left:10px;">` : ""}<strong>Téléphone :</strong> ${d.tel || "—"}  |  <strong>Zones :</strong> ${d.zones || "—"}<br>
+                    <strong>Moyen de déplacement :</strong> ${d.vehicule || "—"}  |  <strong>Matricule :</strong> ${d.plaque || "—"}<br>
+                    <strong>Mode de paiement déclaré :</strong> ${d.modePaiement || "Non précisé"}  |  <strong>Identifiant :</strong> ${d.id || "—"}
+                </div>
+                <div class="request-actions">
+                    <button type="button" class="btn btn-approve" onclick="validerLivreur(${d.idReq})">✅ Accepter le compte livreur</button>
+                    <button type="button" class="btn btn-reject" onclick="rejeterDemande('liv', ${d.idReq})">❌ Refuser</button>
+                </div>
+            </div>
+        `).join("");
+    }
+
+    function rendreComptesValides(pharmacies, livreurs) {
+        const conteneur = document.getElementById("liste-comptes-valides");
+
+        const phaHtml = pharmacies.map(p => {
+            const statutPay = p.statutPaiement || "À jour";
+            const modePay = p.modePaiement || "Non précisé";
+            const estBloque = !!p.bloque;
+            return `
+                <div class="request-card pharma ${estBloque ? "blocked-card" : ""}">
+                    <div class="request-top">
+                        <strong>🏥 ${p.nom} (${p.quartier || p.ville || "—"}) ${p.deGarde ? '• 🌙 DE GARDE' : ''}</strong>
+                        <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                            <span class="badge badge-ok">Compte actif en ligne</span>
+                            ${estBloque ? `<span class="badge badge-blocked">Bloqué</span>` : ""}
+                        </div>
+                    </div>
+                    <div class="request-meta">
+                        Identifiant : <b>${p.id}</b> • Tél : <b>${p.tel || "—"}</b><br>
+                        Mode de paiement : <b>${modePay}</b> • Paiement : <b>${statutPay}</b> • Revenu boîte : <b>${(p.revenuBoite || 0).toLocaleString()} F</b>
+                        ${estBloque && p.motifBlocage ? `<br><span style="color:#b91c1c;"><b>Motif blocage :</b> ${p.motifBlocage}</span>` : ""}
+                    </div>
+                    <div class="request-actions">
+                        <button type="button" class="btn btn-info" onclick="consulterDossierCompte('pharmacie', '${p.id}')">📄 Consulter dossier</button>
+                        <button type="button" class="btn btn-approve" onclick="ajouterRevenuBoiteAdmin('${p.id}')">💰 + Revenu boîte</button>
+                        <select onchange="modifierStatutPaiement('pharmacie', '${p.id}', this.value)">
+                            <option value="À jour" ${statutPay === "À jour" ? "selected" : ""}>Paiement : À jour</option>
+                            <option value="En attente" ${statutPay === "En attente" ? "selected" : ""}>Paiement : En attente</option>
+                            <option value="En retard" ${statutPay === "En retard" ? "selected" : ""}>Paiement : En retard</option>
+                        </select>
+                        <button type="button" class="btn ${estBloque ? "btn-approve" : "btn-block"}" onclick="basculerBlocageCompte('pharmacie', '${p.id}')">
+                            ${estBloque ? "🔓 Débloquer" : "🚫 Bloquer"}
+                        </button>
+                    </div>
+                </div>
+            `;
+        }).join("");
+
+        const livHtml = livreurs.map(l => {
+            const statutPay = l.statutPaiement || "À jour";
+            const modePay = l.modePaiement || "Non précisé";
+            const estBloque = !!l.bloque;
+            return `
+                <div class="request-card courier ${estBloque ? "blocked-card" : ""}">
+                    <div class="request-top">
+                        <strong>🛵 ${l.nom} (${l.vehicule || "—"} • ${l.plaque || "—"})</strong>
+                        <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                            <span class="badge badge-ok">Accepté / Conservé</span>
+                            ${estBloque ? `<span class="badge badge-blocked">Bloqué</span>` : ""}
+                        </div>
+                    </div>
+                    <div class="request-meta">
+                        Zones : <b>${l.zones || "—"}</b> • Acompte : <b>${(l.acompte || 0).toLocaleString()} F CFA</b><br>
+                        Mode de paiement : <b>${modePay}</b> • Paiement : <b>${statutPay}</b>
+                        ${estBloque && l.motifBlocage ? `<br><span style="color:#b91c1c;"><b>Motif blocage :</b> ${l.motifBlocage}</span>` : ""}
+                    </div>
+                    <div class="request-actions">
+                        <button type="button" class="btn btn-info" onclick="consulterDossierCompte('livreur', '${l.id}')">📄 Consulter dossier</button>
+                        <select onchange="modifierStatutPaiement('livreur', '${l.id}', this.value)">
+                            <option value="À jour" ${statutPay === "À jour" ? "selected" : ""}>Paiement : À jour</option>
+                            <option value="En attente" ${statutPay === "En attente" ? "selected" : ""}>Paiement : En attente</option>
+                            <option value="En retard" ${statutPay === "En retard" ? "selected" : ""}>Paiement : En retard</option>
+                        </select>
+                        <button type="button" class="btn ${estBloque ? "btn-approve" : "btn-block"}" onclick="basculerBlocageCompte('livreur', '${l.id}')">
+                            ${estBloque ? "🔓 Débloquer" : "🚫 Bloquer"}
+                        </button>
+                    </div>
+                </div>
+            `;
+        }).join("");
+
+        conteneur.innerHTML = (phaHtml + livHtml) || `<p class="empty-msg">Aucun compte validé enregistré.</p>`;
+    }
+
+    function ajouterRevenuBoiteAdmin(identifiantPharma) {
+        const montant = parseInt(prompt("Montant versé par la pharmacie dans la boîte (F CFA) :"), 10);
+        if (isNaN(montant) || montant <= 0) return;
+        const liste = lireDonnees("pf12_pharmacies", []).map(p => p.id === identifiantPharma ? { ...p, revenuBoite: (p.revenuBoite || 0) + montant } : p);
+        ecrireDonnees("pf12_pharmacies", liste);
+        rafraichirTout();
+    }
+
+    function modifierStatutPaiement(role, identifiant, nouveauStatut) {
+        const cle = role === "pharmacie" ? "pf12_pharmacies" : "pf12_livreurs";
+        const liste = lireDonnees(cle, []).map(item => item.id === identifiant ? { ...item, statutPaiement: nouveauStatut } : item);
+        ecrireDonnees(cle, liste);
+        rafraichirTout();
+    }
+
+    function basculerBlocageCompte(role, identifiant) {
+        const cle = role === "pharmacie" ? "pf12_pharmacies" : "pf12_livreurs";
+        const liste = lireDonnees(cle, []).map(item => {
+            if (item.id !== identifiant) return item;
+            const vaBloquer = !item.bloque;
+            const motif = vaBloquer ? (prompt("Motif du blocage (ex. Paiement en retard, Non-conformité) :") || "Bloqué par l'administrateur") : "";
+            return { ...item, bloque: vaBloquer, motifBlocage: motif };
+        });
+        ecrireDonnees(cle, liste);
+        rafraichirTout();
+    }
+
+    function validerPharmacie(idReq) {
+        const demandes = lireDonnees("pf12_demandes_pha", []);
+        const cible = demandes.find(d => d.idReq === idReq);
+        if (!cible) return;
+
+        const pharmacies = lireDonnees("pf12_pharmacies", []);
+        if (pharmacies.some(p => String(p.id).toLowerCase() === String(cible.id).toLowerCase())) {
+            alert("⚠️ L'identifiant \"" + cible.id + "\" existe déjà. Refusez cette demande : la pharmacie doit en refaire une avec un autre identifiant.");
+            return;
+        }
+        pharmacies.push({
+            nom: cible.nom,
+            quartier: cible.quartier || "Cotonou",
+            ville: cible.quartier || "Cotonou",
+            lat: cible.lat != null ? cible.lat : 6.3654,
+            lng: cible.lng != null ? cible.lng : 2.4183,
+            plusCode: cible.plusCode || "",
+            ordre: cible.ordre || "",
+            photoFacade: cible.photoFacade || "",
+            tel: cible.tel || "",
+            ifu: cible.ifu || "",
+            rccm: cible.rccm || "",
+            proprio: cible.proprio || "",
+            mail: cible.mail || "",
+            modePaiement: cible.modePaiement || "Non précisé",
+            statutPaiement: cible.statutPaiement || "À jour",
+            revenuBoite: 0,
+            deGarde: false,
+            bloque: false,
+            motifBlocage: "",
+            id: cible.id,
+            pass: cible.pass,
+            enRegle: true
+        });
+
+        const restantes = demandes.filter(d => d.idReq !== idReq);
+        ecrireDonnees("pf12_pharmacies", pharmacies);
+        ecrireDonnees("pf12_demandes_pha", restantes);
+        rafraichirTout();
+        alert(`✅ La pharmacie "${cible.nom}" est acceptée et peut maintenant se connecter sur le comptoir. Pensez à mettre son paiement à « À jour » pour qu'elle apparaisse chez les clients.`);
+    }
+
+    function validerLivreur(idReq) {
+        const demandes = lireDonnees("pf12_demandes_liv", []);
+        const cible = demandes.find(d => d.idReq === idReq);
+        if (!cible) return;
+
+        const livreurs = lireDonnees("pf12_livreurs", []);
+        livreurs.push({
+            id: cible.id,
+            pass: cible.pass,
+            nom: cible.nom,
+            tel: cible.tel || "",
+            vehicule: cible.vehicule || "",
+            plaque: cible.plaque || "",
+            photo: cible.photo || "",
+            zones: cible.zones || "",
+            modePaiement: cible.modePaiement || "Non précisé",
+            statutPaiement: cible.statutPaiement || "À jour",
+            bloque: false,
+            motifBlocage: "",
+            acompte: 10000,
+            historique: []
+        });
+
+        const restantes = demandes.filter(d => d.idReq !== idReq);
+        ecrireDonnees("pf12_livreurs", livreurs);
+        ecrireDonnees("pf12_demandes_liv", restantes);
+        rafraichirTout();
+        alert(`✅ Le compte livreur de "${cible.nom}" est accepté.`);
+    }
+
+    function rejeterDemande(type, idReq) {
+        if (!confirm("Confirmer le refus de cette demande ?")) return;
+        if (type === "pha") {
+            const demandes = lireDonnees("pf12_demandes_pha", []).filter(d => d.idReq !== idReq);
+            ecrireDonnees("pf12_demandes_pha", demandes);
+        } else {
+            const demandes = lireDonnees("pf12_demandes_liv", []).filter(d => d.idReq !== idReq);
+            ecrireDonnees("pf12_demandes_liv", demandes);
+        }
+        rafraichirTout();
+    }
+
+    setInterval(() => {
+        if (sessionStorage.getItem("pf12_admin_auth") === "1") {
+            rafraichirTout();
+        }
+    }, 5000);
+
+    window.addEventListener("storage", () => {
+        if (sessionStorage.getItem("pf12_admin_auth") === "1") {
+            rafraichirTout();
+        }
+    });
+
+    if (sessionStorage.getItem("pf12_admin_auth") === "1") {
+        afficherDashboard();
+    }
+</script>
+</body>
+</html>S
